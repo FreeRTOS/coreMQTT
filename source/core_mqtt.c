@@ -339,6 +339,21 @@ static MQTTStatus_t sendPublishAcks( MQTTContext_t * pContext,
 static MQTTStatus_t handleKeepAlive( MQTTContext_t * pContext );
 
 /**
+ * @brief Send a keep alive PINGREQ if it is due after data was received.
+ *
+ * The server closes the connection if it does not receive a packet from this
+ * client in time, even while it keeps sending packets itself. The time to wait
+ * for a PINGRESP is not checked here since it can still be behind the received data.
+ *
+ * @param[in] pContext Initialized MQTT Context.
+ * @param[in] receiveStatus Status of handling the received data.
+ *
+ * @return The status of sending the PINGREQ if that failed; @p receiveStatus otherwise.
+ */
+static MQTTStatus_t handleKeepAliveAfterReceive( MQTTContext_t * pContext,
+                                                 MQTTStatus_t receiveStatus );
+
+/**
  * @brief Handle received MQTT PUBLISH packet.
  *
  * @param[in] pContext MQTT Connection context.
@@ -1490,6 +1505,33 @@ static MQTTStatus_t handleKeepAlive( MQTTContext_t * pContext )
 
 /*-----------------------------------------------------------*/
 
+static MQTTStatus_t handleKeepAliveAfterReceive( MQTTContext_t * pContext,
+                                                 MQTTStatus_t receiveStatus )
+{
+    MQTTStatus_t status = receiveStatus;
+
+    if( ( ( receiveStatus == MQTTSuccess ) || ( receiveStatus == MQTTNeedMoreBytes ) ) &&
+        ( pContext->waitingForPingResp == false ) &&
+        ( MQTT_CheckConnectStatus( pContext ) == MQTTStatusConnected ) )
+    {
+        status = handleKeepAlive( pContext );
+
+        if( status == MQTTSuccess )
+        {
+            status = receiveStatus;
+        }
+        else
+        {
+            LogError( ( "Handling of keep alive failed. Status=%s",
+                        MQTT_Status_strerror( status ) ) );
+        }
+    }
+
+    return status;
+}
+
+/*-----------------------------------------------------------*/
+
 static MQTTStatus_t sendPublishAcksWithoutProperty( MQTTContext_t * pContext,
                                                     uint16_t packetId,
                                                     MQTTPublishState_t publishState )
@@ -2329,6 +2371,7 @@ static MQTTStatus_t receiveSingleIteration( MQTTContext_t * pContext,
     MQTTPacketInfo_t incomingPacket = { 0 };
     int32_t recvBytes;
     uint32_t totalMQTTPacketLength = 0;
+    bool dataReceived;
 
     assert( pContext != NULL );
     assert( pContext->networkBuffer.pBuffer != NULL );
@@ -2342,6 +2385,8 @@ static MQTTStatus_t receiveSingleIteration( MQTTContext_t * pContext,
     recvBytes = pContext->transportInterface.recv( pContext->transportInterface.pNetworkContext,
                                                    &( pContext->networkBuffer.pBuffer[ pContext->index ] ),
                                                    pContext->networkBuffer.size - pContext->index );
+
+    dataReceived = ( recvBytes > 0 );
 
     LogTrace( ( "Received %ld bytes from network.",
                 ( long int ) recvBytes ) );
@@ -2402,7 +2447,7 @@ static MQTTStatus_t receiveSingleIteration( MQTTContext_t * pContext,
         if( ( ( status == MQTTSuccess ) ||
               ( status == MQTTNoDataAvailable ) ||
               ( status == MQTTNeedMoreBytes ) ) &&
-            ( recvBytes == 0 ) )
+            ( dataReceived == false ) )
         {
             if( manageKeepAlive == true )
             {
@@ -2524,6 +2569,11 @@ static MQTTStatus_t receiveSingleIteration( MQTTContext_t * pContext,
 
                 pContext->lastPacketRxTime = pContext->getTime();
             }
+        }
+
+        if( ( manageKeepAlive == true ) && ( dataReceived == true ) )
+        {
+            status = handleKeepAliveAfterReceive( pContext, status );
         }
     } while( ( pContext->index > 0U ) && ( status == MQTTSuccess ) );
 

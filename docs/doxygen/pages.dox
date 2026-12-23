@@ -143,7 +143,7 @@ For @ref mqtt_processloop_function and @ref mqtt_receiveloop_function, the timeo
 A single call to the function consists of an attempt to receive all available bytes from the network. If the read was successful, attempt(s) to receive the rest of the packet (with retry attempts governed by @ref MQTT_RECV_POLLING_TIMEOUT_MS) are made.
 This is followed by the deserialization of the received packet. After this a the application callback is invoked, followed by sending acknowledgement response, if needed
 (with retry attempts governed by @ref MQTT_SEND_TIMEOUT_MS).
-If the first read did not succeed, then instead the library checks if a ping request needs to be sent (only for the process loop).
+The process loop also checks if a ping request needs to be sent, whether or not the first read returned data.
 
 See the below diagrams for a representation of the above flows:
 | MQTT Connect Diagram | MQTT ProcessLoop Diagram | MQTT ReceiveLoop Diagram |
