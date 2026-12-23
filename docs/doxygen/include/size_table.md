@@ -9,8 +9,8 @@
     </tr>
     <tr>
         <td>core_mqtt.c</td>
-        <td><center>8.5K</center></td>
-        <td><center>7.3K</center></td>
+        <td><center>8.6K</center></td>
+        <td><center>7.4K</center></td>
     </tr>
     <tr>
         <td>core_mqtt_state.c</td>
@@ -39,7 +39,7 @@
     </tr>
     <tr>
         <td><b>Total estimates</b></td>
-        <td><b><center>23.4K</center></b></td>
-        <td><b><center>19.1K</center></b></td>
+        <td><b><center>23.5K</center></b></td>
+        <td><b><center>19.2K</center></b></td>
     </tr>
 </table>

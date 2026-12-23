@@ -5815,6 +5815,245 @@ void test_MQTT_ProcessLoop_HandleKeepAlive2( void )
     TEST_ASSERT_EQUAL( MQTTSuccess, mqttStatus );
 }
 
+/**
+ * @brief Initialize a connected context that receives one complete QoS 0 PUBLISH
+ * with the next read, one keep alive interval after the last packet was sent.
+ */
+static void setupKeepAliveWithIncomingPublish( MQTTContext_t * pContext,
+                                               TransportInterface_t * pTransport,
+                                               MQTTFixedBuffer_t * pNetworkBuffer )
+{
+    /* These are static since CMock reads them when the mocked functions are called. */
+    static MQTTPacketInfo_t incomingPacket = { 0 };
+    static MQTTPublishInfo_t publishInfo = { 0 };
+
+    setupNetworkBuffer( pNetworkBuffer );
+
+    MQTT_InitConnect_ExpectAnyArgsAndReturn( MQTTSuccess );
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_Init( pContext, pTransport, getTime, eventCallback, pNetworkBuffer ) );
+
+    pContext->connectStatus = MQTTConnected;
+    pContext->keepAliveIntervalSec = MQTT_SAMPLE_KEEPALIVE_INTERVAL_S;
+    globalEntryTime = MQTT_ONE_SECOND_TO_MS;
+
+    incomingPacket.type = MQTT_PACKET_TYPE_PUBLISH;
+    incomingPacket.remainingLength = MQTT_SAMPLE_REMAINING_LENGTH;
+    incomingPacket.headerLength = MQTT_SAMPLE_REMAINING_LENGTH;
+    publishInfo.qos = MQTTQoS0;
+
+    MQTT_ProcessIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_ProcessIncomingPacketTypeAndLength_ReturnThruPtr_pIncomingPacket( &incomingPacket );
+    MQTT_DeserializePublish_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_DeserializePublish_ReturnThruPtr_pPublishInfo( &publishInfo );
+    MQTT_UpdateStatePublish_ExpectAnyArgsAndReturn( MQTTSuccess );
+}
+
+/**
+ * @brief A PINGREQ must be sent when it is due, even if the read returned data.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_PingDue( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    uint32_t pingreqSize = MQTT_PACKET_PINGREQ_SIZE;
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+
+    MQTT_GetPingreqPacketSize_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetPingreqPacketSize_ReturnThruPtr_pPacketSize( &pingreqSize );
+    MQTT_SerializePingreq_ExpectAnyArgsAndReturn( MQTTSuccess );
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_TRUE( context.waitingForPingResp );
+}
+
+/**
+ * @brief No PINGREQ is sent if a packet was sent within the keep alive interval,
+ * or if #MQTT_ReceiveLoop is used.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_NoPing( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+    context.lastPacketTxTime = MQTT_ONE_SECOND_TO_MS;
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_FALSE( context.waitingForPingResp );
+
+    memset( &context, 0x0, sizeof( context ) );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ReceiveLoop( &context ) );
+    TEST_ASSERT_FALSE( context.waitingForPingResp );
+}
+
+/**
+ * @brief The PINGRESP can still be waiting behind the received data. Thus, the
+ * time to wait for it is not checked when the read returned data.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_WaitingForPingResp( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+    context.waitingForPingResp = true;
+    globalEntryTime = MQTT_PINGRESP_TIMEOUT_MS + 1U;
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_TRUE( context.waitingForPingResp );
+}
+
+/**
+ * @brief A PINGRESP that is behind a PUBLISH in the same read must be handled
+ * before the time to wait for it is checked.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_PingRespBehindPublish( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    MQTTPacketInfo_t pingResp = { 0 };
+    uint8_t buffer[ MQTT_TEST_BUFFER_LENGTH + MQTT_PACKET_PINGREQ_SIZE ] = { 0 };
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+    context.waitingForPingResp = true;
+    globalEntryTime = MQTT_PINGRESP_TIMEOUT_MS + 1U;
+    /* No new PINGREQ is due. */
+    context.lastPacketTxTime = globalEntryTime;
+
+    /* The read fills this buffer: the PUBLISH and two more bytes. */
+    context.networkBuffer.pBuffer = buffer;
+    context.networkBuffer.size = sizeof( buffer );
+    pingResp.type = MQTT_PACKET_TYPE_PINGRESP;
+    pingResp.headerLength = MQTT_PACKET_PINGREQ_SIZE;
+
+    MQTT_ProcessIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_ProcessIncomingPacketTypeAndLength_ReturnThruPtr_pIncomingPacket( &pingResp );
+    MQTT_DeserializeAck_ExpectAnyArgsAndReturn( MQTTSuccess );
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_FALSE( context.waitingForPingResp );
+}
+
+/**
+ * @brief A due PINGREQ is sent before the next packet of the same read is handled,
+ * since the application callback can take a long time for each packet.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_PingBetweenPackets( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    MQTTPacketInfo_t incomingPacket = { 0 };
+    MQTTPublishInfo_t publishInfo = { 0 };
+    uint32_t pingreqSize = MQTT_PACKET_PINGREQ_SIZE;
+    uint8_t buffer[ 2 * MQTT_TEST_BUFFER_LENGTH ] = { 0 };
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+
+    /* The read fills this buffer: two PUBLISH packets. */
+    context.networkBuffer.pBuffer = buffer;
+    context.networkBuffer.size = sizeof( buffer );
+    incomingPacket.type = MQTT_PACKET_TYPE_PUBLISH;
+    incomingPacket.remainingLength = MQTT_SAMPLE_REMAINING_LENGTH;
+    incomingPacket.headerLength = MQTT_SAMPLE_REMAINING_LENGTH;
+    publishInfo.qos = MQTTQoS0;
+
+    /* The mocks check the order of the calls. */
+    MQTT_GetPingreqPacketSize_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetPingreqPacketSize_ReturnThruPtr_pPacketSize( &pingreqSize );
+    MQTT_SerializePingreq_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_ProcessIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_ProcessIncomingPacketTypeAndLength_ReturnThruPtr_pIncomingPacket( &incomingPacket );
+    MQTT_DeserializePublish_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_DeserializePublish_ReturnThruPtr_pPublishInfo( &publishInfo );
+    MQTT_UpdateStatePublish_ExpectAnyArgsAndReturn( MQTTSuccess );
+
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_TRUE( context.waitingForPingResp );
+}
+
+/**
+ * @brief No PINGREQ is sent if the received packet could not be handled. The
+ * error of the packet is returned.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_CallbackFails( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+
+    setupTransportInterface( &transport );
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+    context.appCallback = eventCallbackFail;
+
+    TEST_ASSERT_EQUAL( MQTTEventCallbackFailed, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_FALSE( context.waitingForPingResp );
+}
+
+/**
+ * @brief The error is returned if the PINGREQ cannot be sent after data was received.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_PingFails( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    uint32_t pingreqSize = MQTT_PACKET_PINGREQ_SIZE;
+
+    setupTransportInterface( &transport );
+    transport.send = transportSendFailure;
+    setupKeepAliveWithIncomingPublish( &context, &transport, &networkBuffer );
+
+    MQTT_GetPingreqPacketSize_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetPingreqPacketSize_ReturnThruPtr_pPacketSize( &pingreqSize );
+    MQTT_SerializePingreq_ExpectAnyArgsAndReturn( MQTTSuccess );
+
+    TEST_ASSERT_EQUAL( MQTTSendFailed, MQTT_ProcessLoop( &context ) );
+}
+
+/**
+ * @brief A PINGREQ must be sent when it is due, even if the read returned only a
+ * part of a packet. The application still has to call the loop again.
+ */
+void test_MQTT_ProcessLoop_KeepAlive_DataReceived_PartialPacket( void )
+{
+    MQTTContext_t context = { 0 };
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    uint32_t pingreqSize = MQTT_PACKET_PINGREQ_SIZE;
+
+    setupTransportInterface( &transport );
+    transport.recv = transportRecvOneByte;
+    setupNetworkBuffer( &networkBuffer );
+
+    MQTT_InitConnect_ExpectAnyArgsAndReturn( MQTTSuccess );
+    TEST_ASSERT_EQUAL( MQTTSuccess, MQTT_Init( &context, &transport, getTime, eventCallback, &networkBuffer ) );
+
+    context.connectStatus = MQTTConnected;
+    context.keepAliveIntervalSec = MQTT_SAMPLE_KEEPALIVE_INTERVAL_S;
+    globalEntryTime = MQTT_ONE_SECOND_TO_MS;
+
+    MQTT_ProcessIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTNeedMoreBytes );
+    MQTT_GetPingreqPacketSize_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetPingreqPacketSize_ReturnThruPtr_pPacketSize( &pingreqSize );
+    MQTT_SerializePingreq_ExpectAnyArgsAndReturn( MQTTSuccess );
+
+    TEST_ASSERT_EQUAL( MQTTNeedMoreBytes, MQTT_ProcessLoop( &context ) );
+    TEST_ASSERT_TRUE( context.waitingForPingResp );
+}
+
 void test_MQTT_ProcessLoop_RecvFailed( void )
 {
     MQTTContext_t context = { 0 };
