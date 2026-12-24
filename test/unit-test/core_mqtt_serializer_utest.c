@@ -2322,6 +2322,24 @@ void test_MQTTV5_GetDisconnectPacketSize()
     TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
 }
 
+void test_MQTTV5_DeserializeDisconnect_ConnectionRateExceeded( void )
+{
+    MQTTReasonCodeInfo_t disconnectInfo = { 0 };
+    MQTTPropBuilder_t propBuffer = { 0 };
+    MQTTSuccessFailReasonCode_t reasonCode = MQTT_REASON_DISCONNECT_CONNECTION_RATE_EXCEEDED;
+    uint32_t remainingLength = 0U;
+    uint32_t packetSize = 0U;
+    uint8_t buffer[] = { MQTT_REASON_DISCONNECT_CONNECTION_RATE_EXCEEDED };
+
+    packetInfo.pRemainingData = buffer;
+    packetInfo.remainingLength = sizeof( buffer );
+    status = MQTT_DeserializeDisconnect( &packetInfo, 100, &disconnectInfo, &propBuffer );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+
+    status = MQTT_GetDisconnectPacketSize( NULL, &remainingLength, &packetSize, 100, &reasonCode );
+    TEST_ASSERT_EQUAL_INT( MQTTBadParameter, status );
+}
+
 void test_MQTTV5_DeserializeDisconnect()
 {
     MQTTReasonCodeInfo_t disconnectInfo;
