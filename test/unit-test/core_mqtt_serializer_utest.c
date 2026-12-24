@@ -3089,6 +3089,85 @@ void test_MQTTV5_suback( void )
 }
 
 /**
+ * @brief The properties of a PUBACK must be readable through the property-get API.
+ */
+void test_MQTTV5_puback_properties_readable( void )
+{
+    MQTTStatus_t status;
+    MQTTPacketInfo_t ackPacket = { 0 };
+    MQTTConnectionProperties_t connectProperties = { 0 };
+    MQTTReasonCodeInfo_t ackReasonCode = { 0 };
+    MQTTPropBuilder_t propBuffer = { 0 };
+    uint16_t packetIdentifier = 0;
+    size_t propertyIndex = 0;
+    uint8_t propertyId = 0;
+    const char * reasonString = NULL;
+    size_t reasonStringLength = 0;
+    uint8_t packetBuffer[] = { 0x00, 0x01, 0x87, 0x05, 0x1F, 0x00, 0x02, 0x6E, 0x6F };
+
+    connectProperties.maxPacketSize = MQTT_MAX_PACKET_SIZE;
+    connectProperties.requestProblemInfo = true;
+    ackPacket.type = MQTT_PACKET_TYPE_PUBACK;
+    ackPacket.remainingLength = sizeof( packetBuffer );
+    ackPacket.pRemainingData = packetBuffer;
+
+    status = MQTT_DeserializeAck( &ackPacket, &packetIdentifier, &ackReasonCode, &propBuffer, &connectProperties );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT16( 1U, packetIdentifier );
+    TEST_ASSERT_EQUAL_UINT8( MQTT_REASON_STRING_ID, packetBuffer[ 4 ] );
+    TEST_ASSERT_EQUAL( 5U, propBuffer.bufferLength );
+
+    status = MQTT_GetNextPropertyType( &propBuffer, &propertyIndex, &propertyId );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT8( MQTT_REASON_STRING_ID, propertyId );
+
+    status = MQTTPropGet_ReasonString( &propBuffer, &propertyIndex, &reasonString, &reasonStringLength );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT8_ARRAY( ( const uint8_t * ) "no", ( const uint8_t * ) reasonString, reasonStringLength );
+    TEST_ASSERT_EQUAL( 2U, reasonStringLength );
+
+    status = MQTT_GetNextPropertyType( &propBuffer, &propertyIndex, &propertyId );
+    TEST_ASSERT_EQUAL( MQTTEndOfProperties, status );
+}
+
+/**
+ * @brief The properties of a DISCONNECT must be readable through the property-get API.
+ */
+void test_MQTTV5_disconnect_properties_readable( void )
+{
+    MQTTStatus_t status;
+    MQTTPacketInfo_t packet = { 0 };
+    MQTTReasonCodeInfo_t reasonCodeInfo = { 0 };
+    MQTTPropBuilder_t propBuffer = { 0 };
+    size_t propertyIndex = 0;
+    uint8_t propertyId = 0;
+    const char * reasonString = NULL;
+    size_t reasonStringLength = 0;
+    uint8_t packetBuffer[] = { 0x8E, 0x05, 0x1F, 0x00, 0x02, 0x6E, 0x6F };
+
+    packet.type = MQTT_PACKET_TYPE_DISCONNECT;
+    packet.remainingLength = sizeof( packetBuffer );
+    packet.pRemainingData = packetBuffer;
+
+    status = MQTT_DeserializeDisconnect( &packet, MQTT_MAX_PACKET_SIZE, &reasonCodeInfo, &propBuffer );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT8( 0x8EU, *reasonCodeInfo.reasonCode );
+    TEST_ASSERT_EQUAL( 5U, propBuffer.bufferLength );
+
+    status = MQTT_GetNextPropertyType( &propBuffer, &propertyIndex, &propertyId );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT8( MQTT_REASON_STRING_ID, propertyId );
+
+    status = MQTTPropGet_ReasonString( &propBuffer, &propertyIndex, &reasonString, &reasonStringLength );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT8_ARRAY( ( const uint8_t * ) "no", ( const uint8_t * ) reasonString, reasonStringLength );
+    TEST_ASSERT_EQUAL( 2U, reasonStringLength );
+
+    status = MQTT_GetNextPropertyType( &propBuffer, &propertyIndex, &propertyId );
+    TEST_ASSERT_EQUAL( MQTTEndOfProperties, status );
+}
+
+/**
  * @brief Regression test: MQTTv5 properties carried in a SUBACK/UNSUBACK must be
  * readable through the property-get API. deserializeSubUnsubAckProperties
  * previously left MQTTPropBuilder_t.currentIndex unset, so MQTT_GetNextPropertyType
