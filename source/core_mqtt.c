@@ -118,6 +118,16 @@ static int32_t sendBuffer( MQTTContext_t * pContext,
                            size_t bytesToSend );
 
 /**
+ * @brief Set the connection properties that a CONNACK can carry to the values
+ * that MQTT 5.0 defines for when the server leaves them out.
+ *
+ * The server keep alive is not included, #sendConnectWithoutCopy sets it.
+ *
+ * @param[out] pConnectProperties Connection properties of the MQTT context.
+ */
+static void resetConnackProperties( MQTTConnectionProperties_t * pConnectProperties );
+
+/**
  * @brief Sends MQTT connect without copying the users data into any buffer.
  *
  * @param[in] pContext Initialized MQTT context.
@@ -3285,6 +3295,23 @@ static MQTTStatus_t appendWillVectors( const MQTTPublishInfo_t * pWillInfo,
     return status;
 }
 
+static void resetConnackProperties( MQTTConnectionProperties_t * pConnectProperties )
+{
+    assert( pConnectProperties != NULL );
+
+    pConnectProperties->sessionExpiry = 0U;
+    pConnectProperties->serverReceiveMax = UINT16_MAX;
+    pConnectProperties->serverMaxQos = 2U;
+    pConnectProperties->serverMaxPacketSize = MQTT_MAX_PACKET_SIZE;
+    pConnectProperties->serverTopicAliasMax = 0U;
+    pConnectProperties->retainAvailable = 1U;
+    pConnectProperties->isWildcardAvailable = 1U;
+    pConnectProperties->isSubscriptionIdAvailable = 1U;
+    pConnectProperties->isSharedAvailable = 1U;
+}
+
+/*-----------------------------------------------------------*/
+
 static MQTTStatus_t sendConnectWithoutCopy( MQTTContext_t * pContext,
                                             const MQTTConnectInfo_t * pConnectInfo,
                                             const MQTTPublishInfo_t * pWillInfo,
@@ -4537,6 +4564,10 @@ MQTTStatus_t MQTT_Connect( MQTTContext_t * pContext,
 
         if( status == MQTTSuccess )
         {
+            /* Do not keep the limits of an earlier connection. The CONNECT
+             * properties and the CONNACK set the ones that apply now. */
+            resetConnackProperties( &( pContext->connectionProperties ) );
+
             status = sendConnectWithoutCopy( pContext,
                                              pConnectInfo,
                                              pWillInfo,
