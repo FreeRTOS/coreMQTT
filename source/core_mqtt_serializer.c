@@ -3332,6 +3332,7 @@ static MQTTStatus_t decodePubAckProperties( MQTTPropBuilder_t * pPropBuffer,
     {
         pPropBuffer->pBuffer = pLocalIndex;
         pPropBuffer->bufferLength = propertyLength;
+        pPropBuffer->currentIndex = propertyLength;
     }
 
     while( ( propertyLength > 0U ) && ( status == MQTTSuccess ) )
@@ -6049,6 +6050,7 @@ MQTTStatus_t MQTT_DeserializeDisconnect( const MQTTPacketInfo_t * pPacket,
                     {
                         pPropBuffer->bufferLength = propertyLength;
                         pPropBuffer->pBuffer = pIndex;
+                        pPropBuffer->currentIndex = propertyLength;
                     }
                 }
             }
