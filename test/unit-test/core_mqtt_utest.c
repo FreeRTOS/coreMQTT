@@ -3978,6 +3978,105 @@ void test_MQTT_Connect_happy_path1()
 }
 
 /**
+ * @brief Set every property that limits the client, as a CONNACK can do.
+ */
+static void setConnackLimits( MQTTConnectionProperties_t * pProperties )
+{
+    pProperties->sessionExpiry = 30U;
+    pProperties->serverReceiveMax = 1U;
+    pProperties->serverMaxQos = 0U;
+    pProperties->serverMaxPacketSize = 128U;
+    pProperties->serverTopicAliasMax = 5U;
+    pProperties->retainAvailable = 0U;
+    pProperties->isWildcardAvailable = 0U;
+    pProperties->isSubscriptionIdAvailable = 0U;
+    pProperties->isSharedAvailable = 0U;
+}
+
+/**
+ * @brief Set the session expiry, as the properties of a CONNECT can do.
+ */
+static MQTTStatus_t updateContextSessionExpiry_cb( const MQTTPropBuilder_t * pPropBuilder,
+                                                   MQTTConnectionProperties_t * pConnectProperties,
+                                                   int numcallbacks )
+{
+    ( void ) pPropBuilder;
+    ( void ) numcallbacks;
+    pConnectProperties->sessionExpiry = 60U;
+
+    return MQTTSuccess;
+}
+
+/**
+ * @brief Test that MQTT_Connect does not keep the limits that the CONNACK of an
+ * earlier connection set, when the new CONNACK has no properties.
+ */
+void test_MQTT_Connect_resets_connack_properties( void )
+{
+    MQTTContext_t mqttContext = { 0 };
+    MQTTConnectInfo_t connectInfo = { 0 };
+    bool sessionPresent = false;
+    MQTTStatus_t status;
+    TransportInterface_t transport = { 0 };
+    MQTTFixedBuffer_t networkBuffer = { 0 };
+    MQTTPacketInfo_t incomingPacket = { 0 };
+    MQTTPropBuilder_t propBuilder = { 0 };
+    uint8_t propBuffer[ 5 ] = { 0 };
+    uint32_t packetMaxSize = 128U;
+
+    setupTransportInterface( &transport );
+    setupNetworkBuffer( &networkBuffer );
+    incomingPacket.type = MQTT_PACKET_TYPE_CONNACK;
+    incomingPacket.remainingLength = 2;
+
+    MQTT_InitConnect_Stub( initConnectProperties_cb );
+    MQTT_Init( &mqttContext, &transport, getTime, eventCallback, &networkBuffer );
+
+    /* Connecting when already connected leaves the current limits alone. */
+    setConnackLimits( &mqttContext.connectionProperties );
+    mqttContext.connectStatus = MQTTConnected;
+    MQTTPropAdd_MaxPacketSize_IgnoreAndReturn( MQTTSuccess );
+    MQTT_GetConnectPacketSize_IgnoreAndReturn( MQTTSuccess );
+    status = MQTT_Connect( &mqttContext, &connectInfo, NULL, 0U, &sessionPresent, NULL, NULL );
+    TEST_ASSERT_EQUAL_INT( MQTTStatusConnected, status );
+    TEST_ASSERT_EQUAL_UINT32( 128U, mqttContext.connectionProperties.serverMaxPacketSize );
+    TEST_ASSERT_EQUAL_UINT8( 0U, mqttContext.connectionProperties.serverMaxQos );
+
+    /* A new connection starts from the defaults of MQTT 5.0. */
+    mqttContext.connectStatus = MQTTNotConnected;
+    serializeConnectFixedHeader_Stub( serializeConnectFixedHeader_cb );
+    encodeVariableLength_Stub( encodeVariableLength_cb_1bytelength );
+    MQTT_GetIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetIncomingPacketTypeAndLength_ReturnThruPtr_pIncomingPacket( &incomingPacket );
+    MQTT_DeserializeConnAck_IgnoreAndReturn( MQTTSuccess );
+    status = MQTT_Connect( &mqttContext, &connectInfo, NULL, 0U, &sessionPresent, NULL, NULL );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT32( 0U, mqttContext.connectionProperties.sessionExpiry );
+    TEST_ASSERT_EQUAL_UINT16( UINT16_MAX, mqttContext.connectionProperties.serverReceiveMax );
+    TEST_ASSERT_EQUAL_UINT8( 2U, mqttContext.connectionProperties.serverMaxQos );
+    TEST_ASSERT_EQUAL_UINT32( MQTT_MAX_PACKET_SIZE, mqttContext.connectionProperties.serverMaxPacketSize );
+    TEST_ASSERT_EQUAL_UINT16( 0U, mqttContext.connectionProperties.serverTopicAliasMax );
+    TEST_ASSERT_EQUAL_UINT8( 1U, mqttContext.connectionProperties.retainAvailable );
+    TEST_ASSERT_EQUAL_UINT8( 1U, mqttContext.connectionProperties.isWildcardAvailable );
+    TEST_ASSERT_EQUAL_UINT8( 1U, mqttContext.connectionProperties.isSubscriptionIdAvailable );
+    TEST_ASSERT_EQUAL_UINT8( 1U, mqttContext.connectionProperties.isSharedAvailable );
+
+    /* A session expiry that the application sends in the CONNECT is kept. */
+    mqttContext.connectStatus = MQTTNotConnected;
+    propBuilder.pBuffer = propBuffer;
+    propBuilder.bufferLength = sizeof( propBuffer );
+    propBuilder.currentIndex = sizeof( propBuffer );
+    MQTT_ValidateConnectProperties_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_ValidateConnectProperties_ReturnThruPtr_pPacketMaxSizeValue( &packetMaxSize );
+    updateContextWithConnectProps_Stub( updateContextSessionExpiry_cb );
+    MQTT_GetIncomingPacketTypeAndLength_ExpectAnyArgsAndReturn( MQTTSuccess );
+    MQTT_GetIncomingPacketTypeAndLength_ReturnThruPtr_pIncomingPacket( &incomingPacket );
+    status = MQTT_Connect( &mqttContext, &connectInfo, NULL, 0U, &sessionPresent, &propBuilder, NULL );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_UINT32( 60U, mqttContext.connectionProperties.sessionExpiry );
+}
+
+/**
  * @brief Test success case for MQTT_Connect().
  */
 void test_MQTT_Connect_happy_path2()
