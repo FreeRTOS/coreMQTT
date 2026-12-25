@@ -5518,6 +5518,10 @@ const char * MQTT_Status_strerror( MQTTStatus_t status )
             str = "MQTTNeedMoreBytes";
             break;
 
+        case MQTTEndOfProperties:
+            str = "MQTTEndOfProperties";
+            break;
+
         case MQTTStatusConnected:
             str = "MQTTStatusConnected";
             break;
@@ -5536,6 +5540,10 @@ const char * MQTT_Status_strerror( MQTTStatus_t status )
 
         case MQTTPublishRetrieveFailed:
             str = "MQTTPublishRetrieveFailed";
+            break;
+
+        case MQTTEventCallbackFailed:
+            str = "MQTTEventCallbackFailed";
             break;
 
         default:

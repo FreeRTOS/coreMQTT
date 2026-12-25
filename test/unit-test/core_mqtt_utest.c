@@ -10909,7 +10909,35 @@ void test_MQTT_Status_strerror( void )
     str = MQTT_Status_strerror( status );
     TEST_ASSERT_EQUAL_STRING( "MQTTNeedMoreBytes", str );
 
-    status = MQTTNeedMoreBytes + 1;
+    status = MQTTEndOfProperties;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTEndOfProperties", str );
+
+    status = MQTTStatusConnected;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTStatusConnected", str );
+
+    status = MQTTStatusNotConnected;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTStatusNotConnected", str );
+
+    status = MQTTStatusDisconnectPending;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTStatusDisconnectPending", str );
+
+    status = MQTTPublishStoreFailed;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTPublishStoreFailed", str );
+
+    status = MQTTPublishRetrieveFailed;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTPublishRetrieveFailed", str );
+
+    status = MQTTEventCallbackFailed;
+    str = MQTT_Status_strerror( status );
+    TEST_ASSERT_EQUAL_STRING( "MQTTEventCallbackFailed", str );
+
+    status = MQTTEventCallbackFailed + 1;
     str = MQTT_Status_strerror( status );
     TEST_ASSERT_EQUAL_STRING( "Invalid MQTT Status code", str );
 }
