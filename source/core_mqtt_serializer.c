@@ -436,13 +436,14 @@ static MQTTStatus_t deserializePubAcks( const MQTTPacketInfo_t * pAck,
  * @param[out] pPropBuffer To store the decoded property.
  * @param[in] pIndex Pointer to the current index of the buffer.
  * @param[in] remainingLength Remaining length of properties in the incoming packet.
- *
+ * @param[in] requestProblem Whether Reason String and User Property are permitted in the ACK packet.
  *
  * @return #MQTTSuccess, #MQTTBadResponse.
  **/
 static MQTTStatus_t decodePubAckProperties( MQTTPropBuilder_t * pPropBuffer,
                                             uint8_t * pIndex,
-                                            uint32_t remainingLength );
+                                            uint32_t remainingLength,
+                                            bool requestProblem );
 
 /**
  * @brief Prints the appropriate message for the PUBREL, PUBACK response code if logs
@@ -895,17 +896,8 @@ static MQTTStatus_t deserializePubAcks( const MQTTPacketInfo_t * pAck,
 
     if( ( status == MQTTSuccess ) && ( pAck->remainingLength > 3U ) )
     {
-        /* Protocol error to send user property and reason string if client has set request problem to false. */
-        if( requestProblem == false )
-        {
-            LogError( ( "User property and reason string not expected in ACK packet when requestProblem is false." ) );
-            status = MQTTBadResponse;
-        }
-        else
-        {
-            /* 3 bytes have been used up by the packet ID (2) and reason code (1). */
-            status = decodePubAckProperties( pPropBuffer, pIndex, pAck->remainingLength - 3U );
-        }
+        /* 3 bytes have been used up by the packet ID (2) and reason code (1). */
+        status = decodePubAckProperties( pPropBuffer, pIndex, pAck->remainingLength - 3U, requestProblem );
     }
 
     return status;
@@ -3299,7 +3291,8 @@ MQTTStatus_t MQTT_GetConnectPacketSize( const MQTTConnectInfo_t * pConnectInfo,
 
 static MQTTStatus_t decodePubAckProperties( MQTTPropBuilder_t * pPropBuffer,
                                             uint8_t * pIndex,
-                                            uint32_t remainingLength )
+                                            uint32_t remainingLength,
+                                            bool requestProblem )
 {
     uint32_t propertyLength = 0U;
     MQTTStatus_t status = MQTTSuccess;
@@ -3320,6 +3313,12 @@ static MQTTStatus_t decodePubAckProperties( MQTTPropBuilder_t * pPropBuffer,
          */
         if( remainingLength != ( propertyLength + variableLengthEncodedSize( propertyLength ) ) )
         {
+            status = MQTTBadResponse;
+        }
+        else if( ( requestProblem == false ) && ( propertyLength > 0U ) )
+        {
+            /* Protocol error to send user property or reason string when requestProblem is false. */
+            LogError( ( "User property and reason string not expected in ACK packet when requestProblem is false." ) );
             status = MQTTBadResponse;
         }
         else
@@ -5456,7 +5455,7 @@ MQTTStatus_t MQTT_ValidateConnectProperties( const MQTTPropBuilder_t * pProperty
     {
         propertyLength = ( uint32_t ) pPropertyBuilder->currentIndex;
         pIndex = pPropertyBuilder->pBuffer;
-        *isRequestProblemInfoSet = false;
+        *isRequestProblemInfoSet = true;
     }
 
     while( ( propertyLength > 0U ) && ( status == MQTTSuccess ) )

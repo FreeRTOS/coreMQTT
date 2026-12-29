@@ -2024,10 +2024,24 @@ void test_MQTTV5_DeserializeAck_puback( void )
     TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
     TEST_ASSERT_EQUAL_INT( 1, packetIdentifier );
 
-    /* Property length should be zero when request problem is set to false*/
+    /* Empty property list (property length 0) is valid when requestProblemInfo is false. */
+    mqttPacketInfo.remainingLength = 4;
+    buffer[ 3 ] = 0x00;
+    status = MQTT_DeserializeAck( &mqttPacketInfo, &packetIdentifier, &ackInfo, &propBuffer, &properties );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+
+    /* Non-empty properties (Reason String / User Property) are rejected when requestProblemInfo is false. */
+    pIndex = &buffer[ 3 ];
+    dummy = encodeVariableLengthUT( pIndex, 20 );
+    pIndex++;
+    pIndex = serializeutf_8( pIndex, MQTT_REASON_STRING_ID );
+    pIndex = serializeutf_8pair( pIndex );
     mqttPacketInfo.remainingLength = 24;
     status = MQTT_DeserializeAck( &mqttPacketInfo, &packetIdentifier, &ackInfo, &propBuffer, &properties );
     TEST_ASSERT_EQUAL_INT( MQTTBadResponse, status );
+
+    /* Clear properties buffer for subsequent uninitialized-properties test. */
+    memset( &buffer[ 3 ], 0x00, 21 );
 
     requestProblem = true;
     properties.requestProblemInfo = requestProblem;
@@ -5965,10 +5979,10 @@ void test_MQTT_ValidateConnectProperties( void )
     propBuilder.pBuffer = buf;
     propBuilder.bufferLength = 200;
     propBuilder.currentIndex = 0;
-    isRequestProblemInfoSet = true; /* Should be set to false */
+    isRequestProblemInfoSet = false; /* Should default to true per MQTT 5.0 section 3.1.2.11.7 */
     status = MQTT_ValidateConnectProperties( &propBuilder, &isRequestProblemInfoSet, NULL );
     TEST_ASSERT_EQUAL( MQTTSuccess, status );
-    TEST_ASSERT_EQUAL( false, isRequestProblemInfoSet );
+    TEST_ASSERT_EQUAL( true, isRequestProblemInfoSet );
 
     /* Test 4.1: properties with invalid length. */
     propBuilder.pBuffer = buf;
@@ -5978,12 +5992,14 @@ void test_MQTT_ValidateConnectProperties( void )
     status = MQTT_ValidateConnectProperties( &propBuilder, &isRequestProblemInfoSet, NULL );
     TEST_ASSERT_EQUAL( MQTTBadParameter, status );
 
-    /* Test 5: Valid MQTT_SESSION_EXPIRY_ID */
+    /* Test 5: Valid MQTT_SESSION_EXPIRY_ID (omitted Request Problem Info defaults to true) */
     pIndex = buf;
     pIndex = serializeuint_32( pIndex, MQTT_SESSION_EXPIRY_ID );
     propBuilder.currentIndex = 5;
+    isRequestProblemInfoSet = false;
     status = MQTT_ValidateConnectProperties( &propBuilder, &isRequestProblemInfoSet, NULL );
     TEST_ASSERT_EQUAL( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL( true, isRequestProblemInfoSet );
 
     /* Test 6: Duplicate MQTT_SESSION_EXPIRY_ID */
     pIndex = buf;
