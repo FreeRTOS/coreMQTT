@@ -5354,6 +5354,30 @@ void test_MQTTV5_Disconnect()
     status = MQTT_Disconnect( &context, NULL, NULL );
     TEST_ASSERT_EQUAL_INT( MQTTBadParameter, status );
 
+    /* When serverMaxPacketSize is 1 or 2 and no reason code is given, disconnect locally without sending. */
+    context.connectStatus = MQTTConnected;
+    context.connectionProperties.serverMaxPacketSize = 2U;
+    MQTT_GetDisconnectPacketSize_ExpectAnyArgsAndReturn( MQTTBadParameter );
+    status = MQTT_Disconnect( &context, NULL, NULL );
+    TEST_ASSERT_EQUAL_INT( MQTTSuccess, status );
+    TEST_ASSERT_EQUAL_INT( MQTTNotConnected, context.connectStatus );
+
+    /* When serverMaxPacketSize is 3 or larger, MQTTBadParameter is still returned. */
+    context.connectStatus = MQTTConnected;
+    context.connectionProperties.serverMaxPacketSize = 3U;
+    MQTT_GetDisconnectPacketSize_ExpectAnyArgsAndReturn( MQTTBadParameter );
+    status = MQTT_Disconnect( &context, NULL, NULL );
+    TEST_ASSERT_EQUAL_INT( MQTTBadParameter, status );
+    TEST_ASSERT_EQUAL_INT( MQTTConnected, context.connectStatus );
+
+    /* When a reason code is provided and packet exceeds serverMaxPacketSize, still return MQTTBadParameter. */
+    context.connectionProperties.serverMaxPacketSize = 2U;
+    MQTT_GetDisconnectPacketSize_ExpectAnyArgsAndReturn( MQTTBadParameter );
+    status = MQTT_Disconnect( &context, NULL, &reasonCode );
+    TEST_ASSERT_EQUAL_INT( MQTTBadParameter, status );
+    TEST_ASSERT_EQUAL_INT( MQTTConnected, context.connectStatus );
+    context.connectionProperties.serverMaxPacketSize = 0U;
+
     uint8_t buf[ 10 ];
     propBuilder.pBuffer = buf;
 
