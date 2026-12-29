@@ -5065,6 +5065,7 @@ MQTTStatus_t MQTT_Disconnect( MQTTContext_t * pContext,
     uint32_t remainingLength = 0U;
     MQTTStatus_t status = MQTTSuccess;
     MQTTConnectionStatus_t connectStatus;
+    bool skipSend = false;
 
     /* Validate arguments. */
     if( pContext == NULL )
@@ -5098,6 +5099,19 @@ MQTTStatus_t MQTT_Disconnect( MQTTContext_t * pContext,
                                                pReasonCode );
         LogDebug( ( "MQTT DISCONNECT packet size is %lu.",
                     ( unsigned long ) packetSize ) );
+
+        /* When no reason code is given, the DISCONNECT packet is already at its
+         * minimum possible size (3 bytes). If the server's Maximum Packet Size is
+         * 1 or 2 bytes, the client must not transmit a packet over that limit, so
+         * still transition the context to disconnected and skip sending. */
+        if( ( status == MQTTBadParameter ) &&
+            ( pReasonCode == NULL ) &&
+            ( pContext->connectionProperties.serverMaxPacketSize > 0U ) &&
+            ( pContext->connectionProperties.serverMaxPacketSize < 3U ) )
+        {
+            skipSend = true;
+            status = MQTTSuccess;
+        }
     }
 
     if( status == MQTTSuccess )
@@ -5123,10 +5137,13 @@ MQTTStatus_t MQTT_Disconnect( MQTTContext_t * pContext,
 
             LogInfo( ( "MQTT Connection Disconnected Successfully" ) );
 
-            status = sendDisconnectWithoutCopy( pContext,
-                                                pReasonCode,
-                                                remainingLength,
-                                                pPropertyBuilder );
+            if( skipSend == false )
+            {
+                status = sendDisconnectWithoutCopy( pContext,
+                                                    pReasonCode,
+                                                    remainingLength,
+                                                    pPropertyBuilder );
+            }
         }
 
         MQTT_POST_STATE_UPDATE_HOOK( pContext );
